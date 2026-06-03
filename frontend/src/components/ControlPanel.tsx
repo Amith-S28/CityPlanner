@@ -35,7 +35,9 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
 }) => {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
-  
+  const chatEndRef = useRef<HTMLDivElement>(null);
+  const chatContainerRef = useRef<HTMLDivElement>(null);
+
   const [gridWidth, setGridWidth] = useState<number>(9);
   const [gridHeight, setGridHeight] = useState<number>(4);
   const [targetPop, setTargetPop] = useState<number>(100000);
@@ -43,11 +45,10 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   
   const [agentPrompt, setAgentPrompt] = useState<string>('');
   const [isThinking, setIsThinking] = useState<boolean>(false);
-  
-  // Keep input fields in sync when parent weights state changes (e.g. from Gemma response)
-  useEffect(() => {
-    // Optional: Synchronize other local states if needed
-  }, [weights]);
+
+  // Local state to display smooth animated weights in sliders & numbers
+  const [displayWeights, setDisplayWeights] = useState<OptimizationWeights>(weights);
+  const isManualChangeRef = useRef<boolean>(false);
 
   // Initial Entrance Animation using Anime.js
   useEffect(() => {
@@ -56,20 +57,60 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     timeline
       .add({
         targets: panelRef.current,
-        translateX: [-400, 0],
+        translateX: [-420, 0],
         opacity: [0, 1],
-        duration: 1200,
-        delay: 500
+        duration: 1400,
+        delay: 300
       })
       .add({
         targets: titleRef.current,
         opacity: [0, 1],
         translateY: [20, 0],
         duration: 800,
-      }, '-=800');
+      }, '-=1000');
   }, []);
 
+  // Sync / Animate displayWeights when weights prop changes from parent
+  useEffect(() => {
+    if (isManualChangeRef.current) {
+      isManualChangeRef.current = false;
+      return;
+    }
+
+    const currentTargets = { ...displayWeights };
+    anime({
+      targets: currentTargets,
+      ...weights,
+      duration: 1200,
+      easing: 'easeOutCubic',
+      update: () => {
+        setDisplayWeights({ ...currentTargets });
+      }
+    });
+  }, [weights]);
+
+  // Chat scroll & animation trigger
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+
+    const bubbles = chatContainerRef.current?.querySelectorAll('.chat-bubble-new');
+    if (bubbles && bubbles.length > 0) {
+      const lastBubble = bubbles[bubbles.length - 1];
+      anime({
+        targets: lastBubble,
+        translateY: [20, 0],
+        opacity: [0, 1],
+        scale: [0.95, 1],
+        duration: 500,
+        easing: 'easeOutBack'
+      });
+      lastBubble.classList.remove('chat-bubble-new');
+    }
+  }, [promptHistory]);
+
   const handleSliderChange = (key: keyof OptimizationWeights, value: number) => {
+    isManualChangeRef.current = true;
+    setDisplayWeights(prev => ({ ...prev, [key]: value }));
     setWeights(prev => ({ ...prev, [key]: value }));
   };
 
@@ -77,8 +118,8 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     // Pulse animation on the button when clicked
     anime({
       targets: '.btn-apply',
-      scale: [1, 0.95, 1],
-      duration: 300,
+      scale: [1, 0.96, 1],
+      duration: 350,
       easing: 'easeInOutQuad'
     });
     onWeightsChange(weights);
@@ -87,10 +128,16 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   const handleAskGemma = async () => {
     if (!agentPrompt.trim()) return;
     setIsThinking(true);
+    
+    // Add user message immediately for responsiveness
+    const userMsg: ChatMessage = { role: 'user', content: agentPrompt };
+    const updatedHistoryWithUser = [...promptHistory, userMsg];
+    setPromptHistory(updatedHistoryWithUser);
+    setAgentPrompt('');
+
     try {
       const response = await promptAgent(agentPrompt, promptHistory);
       
-      const userMsg: ChatMessage = { role: 'user', content: agentPrompt };
       const assistantMsg: ChatMessage = { 
         role: 'assistant', 
         content: JSON.stringify({
@@ -114,13 +161,12 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         })
       };
       
-      const newHistory = [...promptHistory, userMsg, assistantMsg];
+      const newHistory = [...updatedHistoryWithUser, assistantMsg];
       setPromptHistory(newHistory);
       
       setTargetPop(response.target_population);
       setTargetDensity(response.target_density);
       
-      // Combine all user prompts
       const userPrompts = newHistory
         .filter(msg => msg.role === 'user')
         .map(msg => msg.content)
@@ -135,7 +181,6 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         userPrompts
       );
       
-      setAgentPrompt('');
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       alert(`Agent failed: ${message}`);
@@ -169,135 +214,296 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     onGenerateCity(gridWidth, gridHeight, 100000, 0.5, defaultWeights, '');
   };
 
-  // Define the sliders we want to expose for the demo
+  const parseAndRenderContent = (content: string, role: 'user' | 'assistant') => {
+    if (role === 'user') return content;
+    try {
+      const data = JSON.parse(content);
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div style={{ fontWeight: 600, color: '#10b981', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.85rem' }}>
+            <span>⚡ Plan Configured</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '0.75rem', opacity: 0.9 }}>
+            <span>🚶 Walk: {(data.w_walkability * 100).toFixed(0)}%</span>
+            <span>🚌 Transit: {(data.w_transit * 100).toFixed(0)}%</span>
+            <span>🌳 Green: {(data.w_green_coverage * 100).toFixed(0)}%</span>
+            <span>⚡ Grid: {(data.w_electricity_availability * 100).toFixed(0)}%</span>
+          </div>
+          <div style={{ fontSize: '0.75rem', borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: '5px', marginTop: '2px', display: 'flex', justifyContent: 'space-between', opacity: 0.8 }}>
+            <span>👥 Pop: {data.target_population.toLocaleString()}</span>
+            <span>🏢 Dens: {data.target_density}</span>
+          </div>
+        </div>
+      );
+    } catch {
+      return content;
+    }
+  };
+
   const uiSliders: { key: keyof OptimizationWeights, label: string, min: number, max: number, step: number }[] = [
-    { key: 'w_walkability', label: 'Walkability', min: 0, max: 1.0, step: 0.01 },
-    { key: 'w_transit', label: 'Transit Access', min: 0, max: 1.0, step: 0.01 },
-    { key: 'w_green_coverage', label: 'Green Coverage', min: 0, max: 1.0, step: 0.01 },
-    { key: 'w_electricity_availability', label: 'Grid Availability', min: 0, max: 1.0, step: 0.01 },
+    { key: 'w_walkability', label: '🚶 Walkability', min: 0, max: 1.0, step: 0.01 },
+    { key: 'w_transit', label: '🚌 Transit Access', min: 0, max: 1.0, step: 0.01 },
+    { key: 'w_green_coverage', label: '🌳 Green Coverage', min: 0, max: 1.0, step: 0.01 },
+    { key: 'w_electricity_availability', label: '⚡ Grid Availability', min: 0, max: 1.0, step: 0.01 },
   ];
 
   return (
     <div 
       ref={panelRef}
-      className="glass-panel anime-hidden"
+      className="glass-panel"
       style={{
         position: 'absolute',
         top: '20px',
         left: '20px',
-        width: '340px',
+        width: '370px',
         maxHeight: 'calc(100vh - 40px)',
         padding: '24px',
         overflowY: 'auto',
-        zIndex: 10, // Above Deck.gl
+        zIndex: 10,
         display: 'flex',
         flexDirection: 'column',
-        gap: '20px'
+        gap: '20px',
+        background: 'rgba(20, 24, 33, 0.85)',
+        backdropFilter: 'blur(16px)',
+        border: '1px solid rgba(255, 255, 255, 0.08)',
+        boxShadow: '0 20px 50px rgba(0, 0, 0, 0.3)',
+        color: '#e2e8f0',
+        borderRadius: '20px',
+        opacity: 0, // Initial state for entrance animation
+        transform: 'translateX(-420px)'
       }}
     >
-      <h2 ref={titleRef} style={{ margin: 0, fontSize: '1.4rem', fontWeight: 600, color: 'var(--accent-cyan)' }}>
-        AUOA Console
-      </h2>
-      
-      <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-        Generate procedural cities and adjust objective weights dynamically.
-      </p>
- 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px', background: '#f5f5f5', borderRadius: '8px', border: 'none' }}>
-        <h3 style={{ margin: 0, fontSize: '0.9rem', color: 'var(--accent-cyan)' }}>Ask Gemma (AI Planner)</h3>
-        <textarea 
-          rows={3}
-          value={agentPrompt}
-          onChange={e => setAgentPrompt(e.target.value)}
-          placeholder="E.g. Design a dense commercial hub with high transit access but prioritize green spaces."
-          style={{ width: '100%', background: '#f5f5f5', border: 'none', color: 'black', padding: '8px', borderRadius: '4px', resize: 'none', fontSize: '0.8rem' }}
-        />
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <button 
-            onClick={handleAskGemma}
-            disabled={isThinking || isRescoring || !agentPrompt.trim()}
-            style={{ flex: 1, padding: '8px', background: isThinking ? '#e0e0e0' : 'var(--accent-cyan)', border: 'none', color: isThinking ? 'white' : 'black', borderRadius: '4px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, transition: 'all 0.2s' }}
-          >
-            {isThinking ? 'Gemma is thinking...' : 'Generate Plan'}
-          </button>
-          <button 
-            onClick={handleResetCity}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: '12px' }}>
+        <h2 ref={titleRef} style={{ margin: 0, fontSize: '1.45rem', fontWeight: 700, background: 'linear-gradient(135deg, #00f2fe 0%, #4facfe 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
+          AUOA Console
+        </h2>
+        <span style={{ fontSize: '0.7rem', padding: '3px 8px', background: 'rgba(0, 242, 254, 0.1)', border: '1px solid rgba(0, 242, 254, 0.2)', borderRadius: '12px', color: '#00f2fe', fontWeight: 600, letterSpacing: '0.5px' }}>
+          LIVE COMPUTE
+        </span>
+      </div>
+
+      {/* Chat / Ask Gemma Log */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <h3 style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: '#94a3b8', letterSpacing: '0.5px', textTransform: 'uppercase' }}>
+          AI Planner Terminal
+        </h3>
+        
+        {/* Messages History */}
+        <div 
+          ref={chatContainerRef}
+          style={{ 
+            height: '160px', 
+            overflowY: 'auto', 
+            background: 'rgba(10, 13, 20, 0.6)', 
+            border: '1px solid rgba(255, 255, 255, 0.04)', 
+            borderRadius: '10px', 
+            padding: '12px', 
+            display: 'flex', 
+            flexDirection: 'column', 
+            gap: '10px',
+            scrollBehavior: 'smooth'
+          }}
+        >
+          {promptHistory.length === 0 ? (
+            <div style={{ margin: 'auto', textAlign: 'center', fontSize: '0.75rem', color: '#64748b', fontStyle: 'italic', maxWidth: '80%' }}>
+              No prompts yet. Tell the AI what kind of city you want to generate.
+            </div>
+          ) : (
+            promptHistory.map((msg, idx) => (
+              <div 
+                key={idx}
+                className="chat-bubble-new"
+                style={{
+                  alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
+                  maxWidth: '85%',
+                  background: msg.role === 'user' ? 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)' : 'rgba(30, 41, 59, 0.9)',
+                  border: msg.role === 'user' ? 'none' : '1px solid rgba(255, 255, 255, 0.05)',
+                  color: '#f8fafc',
+                  padding: '10px 14px',
+                  borderRadius: msg.role === 'user' ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
+                  fontSize: '0.8rem',
+                  lineHeight: '1.4',
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                  opacity: 0, // Initial state for Anime.js bubble entry
+                  transform: 'translateY(20px)'
+                }}
+              >
+                {parseAndRenderContent(msg.content, msg.role)}
+              </div>
+            ))
+          )}
+          <div ref={chatEndRef} />
+        </div>
+
+        {/* Input prompt */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <textarea 
+            rows={2}
+            value={agentPrompt}
+            onChange={e => setAgentPrompt(e.target.value)}
             disabled={isThinking || isRescoring}
-            style={{ flex: 1, padding: '8px', background: '#dc2626', border: 'none', color: 'white', borderRadius: '4px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, transition: 'all 0.2s' }}
-          >
-            New City
-          </button>
+            placeholder="E.g., Prioritize green coverage and residential zoning..."
+            style={{ 
+              width: '100%', 
+              background: 'rgba(15, 23, 42, 0.8)', 
+              border: '1px solid rgba(255,255,255,0.08)', 
+              color: '#f8fafc', 
+              padding: '10px', 
+              borderRadius: '8px', 
+              resize: 'none', 
+              fontSize: '0.8rem',
+              outline: 'none',
+              transition: 'border-color 0.2s'
+            }}
+            onFocus={e => e.target.style.borderColor = 'rgba(0, 242, 254, 0.4)'}
+            onBlur={e => e.target.style.borderColor = 'rgba(255,255,255,0.08)'}
+          />
+          <div style={{ display: 'flex', gap: '10px' }}>
+            <button 
+              onClick={handleAskGemma}
+              disabled={isThinking || isRescoring || !agentPrompt.trim()}
+              className="btn-agent"
+              style={{ 
+                flex: 2, 
+                padding: '10px', 
+                background: isThinking ? '#334155' : 'linear-gradient(135deg, #00f2fe 0%, #4facfe 100%)', 
+                border: 'none', 
+                color: isThinking ? '#94a3b8' : '#0f172a', 
+                borderRadius: '8px', 
+                cursor: isThinking ? 'not-allowed' : 'pointer', 
+                fontSize: '0.8rem', 
+                fontWeight: 700, 
+                transition: 'all 0.2s',
+                boxShadow: isThinking ? 'none' : '0 4px 15px rgba(0, 242, 254, 0.25)'
+              }}
+            >
+              {isThinking ? 'Gemma is thinking...' : 'Generate Plan'}
+            </button>
+            <button 
+              onClick={handleResetCity}
+              disabled={isThinking || isRescoring}
+              style={{ 
+                flex: 1, 
+                padding: '10px', 
+                background: '#ef4444', 
+                border: 'none', 
+                color: 'white', 
+                borderRadius: '8px', 
+                cursor: 'pointer', 
+                fontSize: '0.8rem', 
+                fontWeight: 700, 
+                transition: 'all 0.2s',
+                boxShadow: '0 4px 12px rgba(239, 68, 68, 0.2)'
+              }}
+              onMouseEnter={e => e.currentTarget.style.background = '#dc2626'}
+              onMouseLeave={e => e.currentTarget.style.background = '#ef4444'}
+            >
+              Reset
+            </button>
+          </div>
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '12px', background: '#f5f5f5', borderRadius: '8px', border: 'none' }}>
-        <h3 style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-primary)' }}>City Generation</h3>
+      {/* Grid Parameters */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '16px', background: 'rgba(15, 23, 42, 0.4)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.03)' }}>
+        <h3 style={{ margin: 0, fontSize: '0.8rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px' }}>City Footprint</h3>
         <div style={{ display: 'flex', gap: '10px' }}>
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Width (km)</label>
-            <input type="number" min="1" max="50" value={gridWidth} onChange={e => setGridWidth(Number(e.target.value))} style={{ background: '#f5f5f5', border: 'none', color: 'black', padding: '6px', borderRadius: '4px' }} />
+            <label style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Width (km)</label>
+            <input type="number" min="1" max="50" value={gridWidth} onChange={e => setGridWidth(Number(e.target.value))} style={{ background: 'rgba(10, 13, 20, 0.8)', border: '1px solid rgba(255,255,255,0.06)', color: '#f8fafc', padding: '8px', borderRadius: '6px', fontSize: '0.8rem', outline: 'none' }} />
           </div>
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Height (km)</label>
-            <input type="number" min="1" max="50" value={gridHeight} onChange={e => setGridHeight(Number(e.target.value))} style={{ background: '#f5f5f5', border: 'none', color: 'black', padding: '6px', borderRadius: '4px' }} />
+            <label style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Height (km)</label>
+            <input type="number" min="1" max="50" value={gridHeight} onChange={e => setGridHeight(Number(e.target.value))} style={{ background: 'rgba(10, 13, 20, 0.8)', border: '1px solid rgba(255,255,255,0.06)', color: '#f8fafc', padding: '8px', borderRadius: '6px', fontSize: '0.8rem', outline: 'none' }} />
           </div>
         </div>
         <div style={{ display: 'flex', gap: '10px' }}>
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Target Pop.</label>
-            <input type="number" step="10000" min="10000" max="5000000" value={targetPop} onChange={e => setTargetPop(Number(e.target.value))} style={{ background: '#f5f5f5', border: 'none', color: 'black', padding: '6px', borderRadius: '4px' }} />
+            <label style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Target Pop.</label>
+            <input type="number" step="10000" min="10000" max="5000000" value={targetPop} onChange={e => setTargetPop(Number(e.target.value))} style={{ background: 'rgba(10, 13, 20, 0.8)', border: '1px solid rgba(255,255,255,0.06)', color: '#f8fafc', padding: '8px', borderRadius: '6px', fontSize: '0.8rem', outline: 'none' }} />
           </div>
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Density (0-1)</label>
-            <input type="number" step="0.1" min="0" max="1" value={targetDensity} onChange={e => setTargetDensity(Number(e.target.value))} style={{ background: '#f5f5f5', border: 'none', color: 'black', padding: '6px', borderRadius: '4px' }} />
+            <label style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Density</label>
+            <input type="number" step="0.1" min="0" max="1" value={targetDensity} onChange={e => setTargetDensity(Number(e.target.value))} style={{ background: 'rgba(10, 13, 20, 0.8)', border: '1px solid rgba(255,255,255,0.06)', color: '#f8fafc', padding: '8px', borderRadius: '6px', fontSize: '0.8rem', outline: 'none' }} />
           </div>
         </div>
         <button 
           onClick={() => onGenerateCity(gridWidth, gridHeight, targetPop, targetDensity)}
-          disabled={isRescoring}
-          style={{ padding: '8px', background: '#d0f8fa', border: 'none', color: 'black', borderRadius: '4px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600 }}
+          disabled={isRescoring || isThinking}
+          style={{ 
+            padding: '10px', 
+            background: 'rgba(0, 242, 254, 0.08)', 
+            border: '1px solid rgba(0, 242, 254, 0.25)', 
+            color: '#00f2fe', 
+            borderRadius: '6px', 
+            cursor: 'pointer', 
+            fontSize: '0.8rem', 
+            fontWeight: 700,
+            transition: 'all 0.2s'
+          }}
+          onMouseEnter={e => { e.currentTarget.style.background = 'rgba(0, 242, 254, 0.16)' }}
+          onMouseLeave={e => { e.currentTarget.style.background = 'rgba(0, 242, 254, 0.08)' }}
         >
-          Generate City
+          Regenerate City Layout
         </button>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '10px' }}>
+      {/* Sliders for Weights */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+        <h3 style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: '#94a3b8', letterSpacing: '0.5px', textTransform: 'uppercase' }}>
+          Objective Weights
+        </h3>
         {uiSliders.map(slider => (
-          <div key={slider.key} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
+          <div key={slider.key} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', fontWeight: 500 }}>
               <span>{slider.label}</span>
-              <span style={{ color: 'var(--accent-emerald)' }}>{weights[slider.key].toFixed(1)}</span>
+              <span style={{ color: '#00f2fe', fontFamily: 'monospace', fontSize: '0.85rem' }}>
+                {(displayWeights[slider.key] * 100).toFixed(0)}%
+              </span>
             </div>
             <input 
               type="range"
               min={slider.min}
               max={slider.max}
               step={slider.step}
-              value={weights[slider.key]}
+              value={displayWeights[slider.key]}
               onChange={(e) => handleSliderChange(slider.key, parseFloat(e.target.value))}
-              className="auoa-slider"
               style={{
                 width: '100%',
-                accentColor: 'var(--accent-cyan)'
+                accentColor: '#00f2fe',
+                background: 'rgba(255,255,255,0.1)',
+                height: '5px',
+                borderRadius: '3px',
+                outline: 'none'
               }}
             />
           </div>
         ))}
       </div>
 
-      {/* Feature Multipliers Section */}
-      <div style={{ marginTop: '12px', padding: '12px', background: '#f5f5f5', borderRadius: '8px' }}>
-        <h3 style={{ margin: 0, fontSize: '0.9rem', color: 'var(--accent-cyan)' }}>Feature Multipliers</h3>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px' }}>
+      {/* Feature Multipliers */}
+      <div style={{ padding: '16px', background: 'rgba(15, 23, 42, 0.4)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.03)' }}>
+        <h3 style={{ margin: 0, fontSize: '0.8rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Feature Multipliers</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '12px' }}>
           {['mall', 'green_space', 'water_park', 'school'].map(zone => (
-            <div key={zone} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <label style={{ minWidth: '80px', fontSize: '0.85rem' }}>{zone.replace('_', ' ').toUpperCase()}</label>
+            <div key={zone} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <label style={{ fontSize: '0.7rem', color: '#94a3b8' }}>{zone.replace('_', ' ').toUpperCase()}</label>
               <input
                 type="number"
                 min={1}
+                max={50}
                 value={zoneMultipliers[zone] ?? 1}
                 onChange={e => setZoneMultipliers(prev => ({ ...prev, [zone]: Math.max(1, Number(e.target.value)) }))}
-                style={{ width: '60px', padding: '4px', borderRadius: '4px', border: '1px solid #ccc' }}
+                style={{ 
+                  background: 'rgba(10, 13, 20, 0.8)', 
+                  border: '1px solid rgba(255,255,255,0.06)', 
+                  color: '#f8fafc', 
+                  padding: '6px', 
+                  borderRadius: '6px', 
+                  fontSize: '0.8rem',
+                  outline: 'none',
+                  textAlign: 'center'
+                }}
               />
             </div>
           ))}
@@ -307,27 +513,22 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
       <button 
         className="btn-apply"
         onClick={handleApply}
-        disabled={isRescoring}
+        disabled={isRescoring || isThinking}
         style={{
-          marginTop: '10px',
+          marginTop: '5px',
           padding: '12px',
-          background: isRescoring ? '#c0f4f7' : '#e0fafa',
+          background: isRescoring ? 'rgba(0, 242, 254, 0.3)' : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
           border: 'none',
-          borderRadius: '8px',
-          color: 'var(--text-primary)',
+          borderRadius: '10px',
+          color: '#0f172a',
           fontSize: '0.9rem',
-          fontWeight: 600,
+          fontWeight: 700,
           cursor: isRescoring ? 'not-allowed' : 'pointer',
-          transition: 'all 0.2s ease'
-        }}
-        onMouseEnter={(e) => {
-          if (!isRescoring) e.currentTarget.style.background = '#c0f4f7';
-        }}
-        onMouseLeave={(e) => {
-          if (!isRescoring) e.currentTarget.style.background = '#e0fafa';
+          transition: 'all 0.3s ease',
+          boxShadow: isRescoring ? 'none' : '0 4px 15px rgba(16, 185, 129, 0.25)'
         }}
       >
-        {isRescoring ? 'Rescoring...' : 'OPTIMIZE'}
+        {isRescoring ? 'RESCORING ENGINE...' : 'OPTIMIZE CITY SCORING'}
       </button>
     </div>
   );

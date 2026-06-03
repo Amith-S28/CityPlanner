@@ -1,10 +1,119 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { MapEngine } from './components/MapEngine';
 import { ControlPanel } from './components/ControlPanel';
 import { Legend } from './components/Legend';
 import { Table } from 'apache-arrow';
+import anime from 'animejs/lib/anime.es.js';
 import type { OptimizationWeights, ChatMessage } from './services/api';
 import { DEFAULT_WEIGHTS, initialOptimize, rescoreOptimization } from './services/api';
+
+// Stunning geometric loading overlay using Anime.js
+function Loader() {
+  const circleRef1 = useRef<SVGCircleElement>(null);
+  const circleRef2 = useRef<SVGCircleElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // Fade in loader container
+    anime({
+      targets: containerRef.current,
+      opacity: [0, 1],
+      duration: 350,
+      easing: 'easeOutQuad'
+    });
+
+    // Animate outer SVG circle
+    anime({
+      targets: circleRef1.current,
+      strokeDashoffset: [250, 0],
+      duration: 1600,
+      loop: true,
+      direction: 'alternate',
+      easing: 'easeInOutSine'
+    });
+
+    // Animate inner SVG circle
+    anime({
+      targets: circleRef2.current,
+      strokeDashoffset: [180, 0],
+      duration: 1200,
+      loop: true,
+      direction: 'alternate',
+      easing: 'easeInOutSine'
+    });
+
+    // Continuous rotation of the SVG container
+    anime({
+      targets: '.loader-svg-rotator',
+      rotate: 360,
+      duration: 2500,
+      loop: true,
+      easing: 'linear'
+    });
+  }, []);
+
+  return (
+    <div 
+      ref={containerRef}
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        width: '100vw',
+        height: '100vh',
+        background: 'rgba(10, 15, 24, 0.65)',
+        backdropFilter: 'blur(8px)',
+        zIndex: 99,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        color: '#00f2fe',
+        gap: '24px',
+        opacity: 0
+      }}
+    >
+      <div className="loader-svg-rotator" style={{ width: '80px', height: '80px' }}>
+        <svg viewBox="0 0 100 100" width="80" height="80">
+          <circle 
+            ref={circleRef1}
+            cx="50" 
+            cy="50" 
+            r="40" 
+            fill="none" 
+            stroke="#00f2fe" 
+            strokeWidth="4" 
+            strokeDasharray="250"
+            strokeLinecap="round"
+          />
+          <circle 
+            ref={circleRef2}
+            cx="50" 
+            cy="50" 
+            r="30" 
+            fill="none" 
+            stroke="#10b981" 
+            strokeWidth="3" 
+            strokeDasharray="180"
+            strokeLinecap="round"
+          />
+        </svg>
+      </div>
+      <div style={{ 
+        fontWeight: 700, 
+        fontSize: '0.85rem', 
+        letterSpacing: '3px', 
+        textTransform: 'uppercase', 
+        textShadow: '0 0 15px rgba(0, 242, 254, 0.4)',
+        background: 'linear-gradient(135deg, #00f2fe 0%, #10b981 100%)',
+        WebkitBackgroundClip: 'text',
+        WebkitTextFillColor: 'transparent'
+      }}>
+        RUNNING GIS COMPUTE ENGINE...
+      </div>
+    </div>
+  );
+}
 
 function App() {
   const [data, setData] = useState<Table | null>(null);
@@ -92,17 +201,22 @@ function App() {
         setZoneMultipliers={setZoneMultipliers}
       />
       <Legend data={data} />
+      
+      {isRescoring && <Loader />}
+
       {error && (
         <div style={{
           position: 'absolute',
           bottom: '20px',
           right: '20px',
-          background: '#dc2626',
+          background: '#ef4444',
           color: 'white',
-          padding: '12px 24px',
-          borderRadius: '8px',
+          padding: '14px 28px',
+          borderRadius: '10px',
           zIndex: 100,
-          backdropFilter: 'blur(8px)'
+          boxShadow: '0 10px 25px rgba(239, 68, 68, 0.3)',
+          fontWeight: 600,
+          fontSize: '0.85rem'
         }}>
           {error}
         </div>
