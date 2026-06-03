@@ -1,0 +1,54 @@
+{
+  "type": "FeatureCollection",
+  "name": "sample_andheri_west_district",
+  "crs": {
+    "type": "name",
+    "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" }
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "district":  "Andheri West — Sample District",
+        "city":      "Mumbai",
+        "state":     "Maharashtra",
+        "region_id": "MH-MUM-AW-001",
+        "area_km2":  2.8
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [72.820, 19.100],
+            [72.850, 19.100],
+            [72.850, 19.135],
+            [72.820, 19.135],
+            [72.820, 19.100]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "district":  "Andheri West — Extension Pocket",
+        "city":      "Mumbai",
+        "state":     "Maharashtra",
+        "region_id": "MH-MUM-AW-002",
+        "area_km2":  0.9
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [72.855, 19.110],
+            [72.870, 19.110],
+            [72.870, 19.125],
+            [72.855, 19.125],
+            [72.855, 19.110]
+          ]
+        ]
+      }
+    }
+  ]
+}
